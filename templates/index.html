@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>VaultScan</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+</head>
+<body>
+
+  <div class="bg-grid"></div>
+
+  <main class="wrapper">
+
+    <header class="hero">
+      <div class="shield-icon">
+        <svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M24 4L6 12V24C6 33.94 13.94 43.28 24 46C34.06 43.28 42 33.94 42 24V12L24 4Z" fill="currentColor" opacity="0.15"/>
+          <path d="M24 4L6 12V24C6 33.94 13.94 43.28 24 46C34.06 43.28 42 33.94 42 24V12L24 4Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+          <path d="M17 24l5 5 9-10" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
+      <h1>Password<br/><span class="accent">Strength</span> Check</h1>
+      <p class="subtitle">Analyze your password's security in real time</p>
+    </header>
+
+    <section class="card input-card">
+      <label class="input-label" for="pwd">Enter your password</label>
+      <div class="input-row">
+        <input
+          type="password"
+          id="pwd"
+          placeholder="Type password here…"
+          autocomplete="new-password"
+          spellcheck="false"
+        />
+        <button class="toggle-btn" id="toggleBtn" title="Show/hide password" aria-label="Show password">
+          <svg id="eyeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+            <circle cx="12" cy="12" r="3"/>
+          </svg>
+        </button>
+      </div>
+
+      <!-- Strength Meter -->
+      <div class="meter-wrap">
+        <div class="meter-track">
+          <div class="meter-fill" id="meterFill"></div>
+        </div>
+        <span class="meter-label" id="meterLabel">—</span>
+      </div>
+    </section>
+
+    <!-- Results Grid -->
+    <div class="results-grid" id="resultsGrid" style="display:none">
+
+      <!-- Crack Time Card -->
+      <div class="card crack-card">
+        <h2 class="card-title">Crack Time Estimate</h2>
+        <div class="crack-row">
+          <span class="crack-icon">🌐</span>
+          <div>
+            <div class="crack-label">Online attack</div>
+            <div class="crack-time" id="crackOnline">—</div>
+          </div>
+        </div>
+        <div class="crack-row">
+          <span class="crack-icon">💻</span>
+          <div>
+            <div class="crack-label">Offline attack</div>
+            <div class="crack-time" id="crackOffline">—</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Stats Card -->
+      <div class="card stats-card">
+        <h2 class="card-title">Password Stats</h2>
+        <div class="stats-grid">
+          <div class="stat-box">
+            <div class="stat-val" id="statLen">0</div>
+            <div class="stat-key">Length</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-val" id="statEntropy">0</div>
+            <div class="stat-key">Entropy (bits)</div>
+          </div>
+        </div>
+        <div class="checks-row" id="checksRow">
+          <span class="chk" id="chkUpper" title="Uppercase">A</span>
+          <span class="chk" id="chkLower" title="Lowercase">a</span>
+          <span class="chk" id="chkDigit" title="Numbers">9</span>
+          <span class="chk" id="chkSymbol" title="Symbols">@</span>
+        </div>
+      </div>
+
+      <!-- Breach Card -->
+      <div class="card breach-card" id="breachCard">
+        <h2 class="card-title">Data Breach Check</h2>
+        <div class="breach-status" id="breachStatus">
+          <span class="breach-icon" id="breachIcon">🔍</span>
+          <span class="breach-text" id="breachText">Checking…</span>
+        </div>
+        <p class="breach-sub" id="breachSub"></p>
+      </div>
+
+      <!-- Tips Card -->
+      <div class="card tips-card" id="tipsCard" style="display:none">
+        <h2 class="card-title">Improvement Tips</h2>
+        <ul class="tips-list" id="tipsList"></ul>
+      </div>
+
+    </div>
+
+    <p class="privacy-note">🔒 Your password is never stored or sent anywhere except the local server.</p>
+
+  </main>
+
+  <script>
+    const input   = document.getElementById('pwd');
+    const meter   = document.getElementById('meterFill');
+    const label   = document.getElementById('meterLabel');
+    const grid    = document.getElementById('resultsGrid');
+    const toggleBtn = document.getElementById('toggleBtn');
+
+    let debounceTimer;
+
+    toggleBtn.addEventListener('click', () => {
+      const show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      toggleBtn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+      toggleBtn.style.opacity = show ? '1' : '0.5';
+    });
+
+    input.addEventListener('input', () => {
+      clearTimeout(debounceTimer);
+      const val = input.value;
+      if (!val) { resetUI(); return; }
+      debounceTimer = setTimeout(() => analyze(val), 350);
+    });
+
+    function resetUI() {
+      meter.style.width = '0%';
+      meter.style.background = '#444';
+      label.textContent = '—';
+      label.style.color = '#888';
+      grid.style.display = 'none';
+    }
+
+    async function analyze(password) {
+      try {
+        const res  = await fetch('/check', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ password })
+        });
+        const d = await res.json();
+        if (d.error) return;
+        renderResults(d);
+      } catch(e) { console.error(e); }
+    }
+
+    function renderResults(d) {
+      // Meter
+      const pct = [10, 30, 52, 75, 100][d.score];
+      meter.style.width = pct + '%';
+      meter.style.background = d.color;
+      label.textContent = d.label;
+      label.style.color = d.color;
+
+      // Crack times
+      document.getElementById('crackOnline').textContent  = d.crack_online;
+      document.getElementById('crackOffline').textContent = d.crack_offline;
+
+      // Stats
+      document.getElementById('statLen').textContent     = d.length;
+      document.getElementById('statEntropy').textContent = d.entropy;
+
+      // Character checks
+      setChk('chkUpper',  d.has_upper);
+      setChk('chkLower',  d.has_lower);
+      setChk('chkDigit',  d.has_digit);
+      setChk('chkSymbol', d.has_symbol);
+
+      // Breach
+      const bIcon = document.getElementById('breachIcon');
+      const bText = document.getElementById('breachText');
+      const bSub  = document.getElementById('breachSub');
+      if (d.pwned === -1) {
+        bIcon.textContent = '⚠️';
+        bText.textContent = 'Breach API unavailable';
+        bSub.textContent  = 'Could not reach HaveIBeenPwned.';
+      } else if (d.pwned === 0) {
+        bIcon.textContent = '✅';
+        bText.textContent = 'Not found in breaches';
+        bSub.textContent  = 'Good news — no known data breach includes this password.';
+        document.getElementById('breachCard').classList.remove('breached');
+      } else {
+        bIcon.textContent = '🚨';
+        bText.textContent = `Found ${d.pwned.toLocaleString()} times!`;
+        bSub.textContent  = 'This password has appeared in data breaches. Avoid using it.';
+        document.getElementById('breachCard').classList.add('breached');
+      }
+
+      // Tips
+      const tipsList = document.getElementById('tipsList');
+      const tipsCard = document.getElementById('tipsCard');
+      if (d.tips && d.tips.length > 0) {
+        tipsList.innerHTML = d.tips.map(t => `<li>${t}</li>`).join('');
+        tipsCard.style.display = 'block';
+      } else {
+        tipsCard.style.display = 'none';
+      }
+
+      grid.style.display = 'grid';
+    }
+
+    function setChk(id, active) {
+      const el = document.getElementById(id);
+      el.classList.toggle('active', active);
+    }
+  </script>
+
+</body>
+</html>
